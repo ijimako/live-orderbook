@@ -1,189 +1,150 @@
-import { all, call, put, takeLatest } from "redux-saga/effects"
+import { END, type EventChannel, type Task } from "redux-saga"
 import {
-  AppState,
-  IData,
-  INIT_APP_SAGA,
-  KILL_FEED_SAGA,
-  TOGGLE_FEED_SAGA,
-  UPDATE_FEED_SAGA,
-  UPDATE_GROUP_LEVEL_SAGA,
-} from "./types"
-import WebSocketManager, { ETH, XBT } from "../services/webSocket"
-import { AnyAction } from "redux"
-import { setCrypto, setData, setGroupLevel, setKillFeed } from "./actions"
-import store from "./store"
+  call,
+  cancel,
+  delay,
+  fork,
+  put,
+  race,
+  select,
+  take,
+  takeMaybe,
+} from "redux-saga/effects"
+import { MARKETS } from "../markets"
+import { applyChanges, type Book } from "../orderbook/book"
+import {
+  BOOK_DEPTH,
+  createFeedChannel,
+  openSocket,
+  ping,
+  subscribe,
+  unsubscribe,
+  type FeedEvent,
+} from "../services/webSocket"
+import {
+  bookReceived,
+  connectionLost,
+  feedKilled,
+  feedRestarted,
+  marketToggled,
+  subscriptionRejected,
+  type AppState,
+} from "./slice"
 
-function* initAppSaga() {
-  yield call(WebSocketManager.getInstance)
+/** The feed sends hundreds of changes per second; the screen needs a few. */
+const REFRESH_MS = 250
+/** Kraken closes connections that stay silent for 60 seconds. */
+const PING_MS = 30_000
+const FIRST_RETRY_MS = 1_000
+const LONGEST_RETRY_MS = 30_000
+
+/** The live copy of the book, kept outside the store between two refreshes. */
+interface Session {
+  symbol: string
+  book: Book | null
+  hasChanged: boolean
 }
 
-function* updateFeedSaga({ payload }: AnyAction) {
-  const incomingData: IData = JSON.parse(payload)
+const selectSymbol = ({ market }: AppState) => MARKETS[market].symbol
 
-  // Leave early if unecessary event message - keep only the feed
-  if (incomingData.event) return
+function* refreshStore(session: Session) {
+  while (true) {
+    yield delay(REFRESH_MS)
+    if (session.book && session.hasChanged) {
+      session.hasChanged = false
+      yield put(bookReceived(session.book))
+    }
+  }
+}
 
-  // Set orderbook snapshot first
-  if (incomingData.feed.includes("book_ui_1_snapshot")) {
-    yield put(setData(incomingData))
+function* keepAlive(socket: WebSocket) {
+  while (true) {
+    yield delay(PING_MS)
+    yield call(ping, socket)
+  }
+}
+
+function* followSelectedMarket(socket: WebSocket, session: Session) {
+  while (true) {
+    yield take(marketToggled)
+    yield call(unsubscribe, socket, session.symbol)
+    session.symbol = yield select(selectSymbol)
+    session.book = null
+    yield call(subscribe, socket, session.symbol)
+  }
+}
+
+function* handleEvent(event: FeedEvent, socket: WebSocket, session: Session) {
+  if (event.type === "open") {
+    yield call(subscribe, socket, session.symbol)
+    return
+  }
+  if (event.type === "rejected") {
+    console.error(`Kraken rejected the subscription: ${event.reason}`)
+    yield put(subscriptionRejected())
     return
   }
 
-  // Update store data while new data updates are coming in
-  var data: IData = yield store.getState().data
-  if (data && incomingData.feed.includes("book_ui_1")) {
-    // If feed contains new bids
-    if (incomingData.bids.length) {
-      // Replace or add new best bid
-      incomingData.bids.forEach((incomingBid: [number, number]) => {
-        if (!data.bids.length) data.bids.unshift(incomingBid)
-        data.bids.forEach((bid: [number, number], index: number) => {
-          if (incomingBid[0] === bid[0]) {
-            data.bids[index] = incomingBid
-          } else if (incomingBid[0] > data.bids[0][0]) {
-            data.bids.unshift(incomingBid)
-          }
-        })
-      })
+  // Changes to the previous market can still arrive just after switching.
+  if (event.symbol !== session.symbol) return
 
-      // Remove bids of size 0 from orderbook
-      data.bids.forEach((bid, index) => {
-        if (bid[1] === 0) data.bids.splice(index, 1)
-      })
-
-      // Keep bids to a max depth of 25
-      while (data.bids.length > 25) {
-        data.bids.pop()
-      }
-
-      yield put(setData(data))
+  if (event.type === "snapshot") {
+    session.book = { bids: event.bids, asks: event.asks }
+    session.hasChanged = false
+    yield put(bookReceived(session.book))
+  } else if (session.book) {
+    session.book = {
+      bids: applyChanges(session.book.bids, event.bids, "bids", BOOK_DEPTH),
+      asks: applyChanges(session.book.asks, event.asks, "asks", BOOK_DEPTH),
     }
-    // If feed contains new asks
-    if (incomingData.asks.length) {
-      // Replace or add new best ask
-      incomingData.asks.forEach((incomingAsk: [number, number]) => {
-        if (!data.asks.length) data.asks.unshift(incomingAsk)
-        data.asks.forEach((ask: [number, number], index: number) => {
-          if (incomingAsk[0] === ask[0]) {
-            data.asks[index] = incomingAsk
-          } else if (incomingAsk[0] < data.asks[0][0]) {
-            data.asks.unshift(incomingAsk)
-          }
-        })
-      })
+    session.hasChanged = true
+  }
+}
 
-      // Remove asks of size 0 from orderbook
-      data.asks.forEach((ask, index) => {
-        if (ask[1] === 0) data.asks.splice(index, 1)
-      })
+/** Runs one connection until it closes. Returns whether it delivered a book. */
+export function* runConnection() {
+  const socket: WebSocket = yield call(openSocket)
+  const channel: EventChannel<FeedEvent> = yield call(createFeedChannel, socket)
+  const session: Session = {
+    symbol: yield select(selectSymbol),
+    book: null,
+    hasChanged: false,
+  }
+  const helpers: Task[] = [
+    yield fork(refreshStore, session),
+    yield fork(keepAlive, socket),
+    yield fork(followSelectedMarket, socket, session),
+  ]
+  let hasDelivered = false
 
-      // Keep asks to a max depth of 25
-      while (data.asks.length > 25) {
-        data.asks.pop()
-      }
-
-      // Update data in store (creating a new object to change ref and trigger refresh of UI)
-      yield put(setData(Object.create(data)))
+  try {
+    while (true) {
+      const event: FeedEvent | END = yield takeMaybe(channel)
+      if (event.type === END.type) return hasDelivered
+      yield call(handleEvent, event as FeedEvent, socket, session)
+      hasDelivered ||= session.book !== null
     }
+  } finally {
+    channel.close()
+    yield cancel(helpers)
   }
 }
 
-function* updateGroupLevelSaga({ payload: groupLevel }: AnyAction) {
-  yield put(setGroupLevel(groupLevel))
-}
-
-function* toggleFeedSaga({ payload: crypto }: AnyAction) {
-  const state: AppState = yield store.getState()
-  const groupLevel: number = yield state.groupLevel
-
-  // Unsubscribe from current crypto
-  if (WebSocketManager.myInstance !== null) {
-    const ws: WebSocket = yield call(WebSocketManager.getInstance)
-    yield ws.send(
-      '{"event": "unsubscribe", "feed": "book_ui_1", "product_ids": ["' +
-        state.crypto +
-        '"]}'
-    )
-  }
-
-  // Toggle crypto in store and set groupLevel associated
-  yield put(setCrypto(crypto))
-
-  // GroupLevel logic when switching crypto (and than the UI)
-  switch (groupLevel) {
-    case 0.5:
-    case 0.05:
-      if (crypto === XBT)
-        yield call(updateGroupLevelSaga, {
-          type: UPDATE_GROUP_LEVEL_SAGA,
-          payload: 0.5,
-        })
-      if (crypto === ETH)
-        yield call(updateGroupLevelSaga, {
-          type: UPDATE_GROUP_LEVEL_SAGA,
-          payload: 0.05,
-        })
-      break
-    case 1:
-    case 0.1:
-      if (crypto === XBT)
-        yield call(updateGroupLevelSaga, {
-          type: UPDATE_GROUP_LEVEL_SAGA,
-          payload: 1,
-        })
-      if (crypto === ETH)
-        yield call(updateGroupLevelSaga, {
-          type: UPDATE_GROUP_LEVEL_SAGA,
-          payload: 0.1,
-        })
-      break
-    case 2.5:
-    case 0.25:
-      if (crypto === XBT)
-        yield call(updateGroupLevelSaga, {
-          type: UPDATE_GROUP_LEVEL_SAGA,
-          payload: 2.5,
-        })
-      if (crypto === ETH)
-        yield call(updateGroupLevelSaga, {
-          type: UPDATE_GROUP_LEVEL_SAGA,
-          payload: 0.25,
-        })
-      break
-  }
-
-  // Subscribe to new current crypto
-  if (WebSocketManager.myInstance !== null) {
-    const ws: WebSocket = yield call(WebSocketManager.getInstance)
-    yield ws.send(
-      '{"event": "subscribe", "feed": "book_ui_1", "product_ids": ["' +
-        crypto +
-        '"]}'
-    )
+/** Reconnects with a growing delay, so an outage doesn't get the IP banned. */
+function* stayConnected() {
+  let retryMs = FIRST_RETRY_MS
+  while (true) {
+    const hasDelivered: boolean = yield call(runConnection)
+    if (hasDelivered) retryMs = FIRST_RETRY_MS
+    yield put(connectionLost())
+    yield delay(retryMs)
+    retryMs = Math.min(retryMs * 2, LONGEST_RETRY_MS)
   }
 }
 
-function* killFeedSaga() {
-  // Switch the KillFeed on/off
-  yield put(setKillFeed(!store.getState().killFeed))
-
-  if (store.getState().killFeed) {
-    var ws: WebSocket = yield call(WebSocketManager.getInstance)
-    // Throw an error
-    yield ws.dispatchEvent(new Event("error"))
-  } else {
-    yield call(WebSocketManager.getInstance)
+export default function* feedSaga() {
+  while (true) {
+    yield race([call(stayConnected), take(feedKilled)])
+    yield take(feedRestarted)
   }
 }
-
-function* rootSaga() {
-  yield all([
-    takeLatest(INIT_APP_SAGA, initAppSaga),
-    takeLatest(UPDATE_FEED_SAGA, updateFeedSaga),
-    takeLatest(UPDATE_GROUP_LEVEL_SAGA, updateGroupLevelSaga),
-    takeLatest(TOGGLE_FEED_SAGA, toggleFeedSaga),
-    takeLatest(KILL_FEED_SAGA, killFeedSaga),
-  ])
-}
-
-export default rootSaga

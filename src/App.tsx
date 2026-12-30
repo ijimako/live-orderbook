@@ -1,36 +1,25 @@
-import React, { useEffect } from "react"
-import "./App.css"
-import GroupSelectBox from "./components/groupSelectBox/GroupSelectBox"
+import FeedControls from "./components/feedControls/FeedControls"
+import GroupSelect from "./components/groupSelect/GroupSelect"
 import Orderbook from "./components/orderbook/Orderbook"
-import ToggleFeed from "./components/toggleFeed/ToggleFeed"
-import KillFeed from "./components/killFeed/KillFeed"
-import { useDispatch, useSelector } from "react-redux"
-import { initAppSaga } from "./redux/actions"
-import { RootState } from "./redux/reducers"
+import { MARKETS } from "./markets"
+import { useAppSelector } from "./redux/store"
+import "./App.css"
 
 const App = () => {
-  const dispatch = useDispatch()
-  const crypto = useSelector((state: RootState) => state.crypto)
-
-  useEffect(() => {
-    dispatch(initAppSaga())
-  }, [])
+  const market = useAppSelector((state) => state.market)
 
   return (
-    <div className="App">
+    <main className="app">
       <div className="orderbook-container">
-        <div className="orderbook-header">
-          <span>Order Book</span>
-          <span id="crypto-name">{crypto ? crypto.substring(3) : null}</span>
-          <GroupSelectBox />
-        </div>
+        <header className="orderbook-header">
+          <h1>Order Book</h1>
+          <span className="market-name">{MARKETS[market].label}</span>
+          <GroupSelect />
+        </header>
         <Orderbook />
-        <div className="orderbook-buttons">
-          <ToggleFeed />
-          <KillFeed />
-        </div>
+        <FeedControls />
       </div>
-    </div>
+    </main>
   )
 }
 

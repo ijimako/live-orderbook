@@ -1,33 +1,57 @@
-.App {
-  text-align: center;
-  background-color: #111827;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: white;
+@import url("https://fonts.googleapis.com/css2?family=Courier+Prime:wght@700&display=swap");
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
-#crypto-name {
-  font-weight: bold;
+body {
+  margin: 0;
+  background-color: #111827;
+  color: #fff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+  line-height: 1.5;
+}
+
+.app {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 30px;
 }
 
 .orderbook-container {
-  margin: 30px;
+  width: min(100%, 960px);
   border: 5px solid #26303f;
 }
 
 .orderbook-header {
   display: flex;
-  flex-direction: row;
+  align-items: center;
   justify-content: space-between;
   border-bottom: 2px solid #26303f;
   padding: 10px;
 }
 
-.orderbook-buttons {
-  background-color: #26303f;
-  padding: 5px;
-  padding-top: 15px;
+.orderbook-header h1 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.market-name {
+  font-weight: 700;
+}
+
+:focus-visible {
+  outline: 2px solid #a5b4fc;
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .app {
+    padding: 10px;
+  }
 }

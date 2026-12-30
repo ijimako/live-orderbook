@@ -1,87 +1,114 @@
-.Orderbook {
+.orderbook {
   display: flex;
-  flex-direction: row-reverse;
-  text-align: right;
-  margin: 10px 0;
-  min-height: 70vh;
-  min-width: 900px;
+  min-height: 570px;
+  padding: 10px 0;
 }
 
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% {  transform: rotate(359deg); }
-}
-
-.Orderbook svg {
+.orderbook .spinner {
   margin: auto;
   animation: spin 2s linear infinite;
 }
 
-#buy-orderbook,
-#sell-orderbook {
-  display: block;
+.orderbook .no-data {
+  margin: auto;
+  color: #9ca3af;
 }
 
-.Orderbook td {
-  font-family: 'Courier Prime', monospace;
-  font-weight: bold;
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-.Orderbook th {
-  color: #505765;
+.orderbook table {
+  width: 50%;
+  height: max-content;
+  border-collapse: collapse;
+  table-layout: fixed;
 }
 
-.Orderbook .bid-price {
-  color: #0e986f;
+.orderbook th,
+.orderbook td {
+  padding: 1px 24px;
+  text-align: right;
 }
 
-.Orderbook .ask-price {
-  color: #e64242;
+.orderbook th {
+  color: #8b93a1;
+  font-size: 0.85rem;
+  text-transform: uppercase;
 }
 
-.Orderbook th, td {
-  padding: 1px 40px;
+.orderbook td {
+  font-family: "Courier Prime", ui-monospace, monospace;
+  font-weight: 700;
 }
 
-@media only screen and (max-width: 768px) {
-  .Orderbook {
+.orderbook tbody tr {
+  background: linear-gradient(
+    var(--bar-direction),
+    var(--bar-color) var(--percent),
+    transparent var(--percent)
+  );
+}
+
+.orderbook .bids {
+  --bar-color: #0f3637;
+  --bar-direction: to right;
+}
+
+.orderbook .asks {
+  --bar-color: #3e212c;
+  --bar-direction: to left;
+  /* Mirrors the columns, so the best prices of both sides meet in the middle. */
+  direction: rtl;
+}
+
+.orderbook .asks :is(th, td) {
+  direction: ltr;
+}
+
+.orderbook .bids .price {
+  color: #12b886;
+}
+
+.orderbook .asks .price {
+  color: #f26d6d;
+}
+
+@media (max-width: 768px) {
+  .orderbook {
     flex-direction: column;
-    min-width: 320px;
+    gap: 12px;
   }
 
-  #sell-orderbook {
-    direction: rtl;
-    margin-top: 20px;
-    margin-right: 50px;
+  .orderbook table {
+    width: 100%;
   }
 
-  #sell-orderbook th {
-    display: none;
+  .orderbook .asks {
+    --bar-direction: to right;
+    direction: ltr;
   }
 
-  #buy-orderbook {
-    margin-right: 50px;
-  }
-
-  #buy-orderbook tbody,
-  /* #sell-orderbook tbody, */
-  #buy-orderbook thead {
-  /* #sell-orderbook thead { */
+  /* Worst ask at the top, so both best prices still meet in the middle. */
+  .orderbook .asks tbody {
     display: flex;
     flex-direction: column-reverse;
   }
 
-  #buy-orderbook tr,
-  #sell-orderbook tr {
-    margin: 0 auto;
+  .orderbook .asks tr {
+    display: table;
+    width: 100%;
+    table-layout: fixed;
   }
 
-  #buy-orderbook tr td,
-  #sell-orderbook tr td,
-  #buy-orderbook tr th,
-  #sell-orderbook tr th {
-    min-width: 80px;
-    padding: 0;
-    width: 150px;
+  .orderbook .bids thead {
+    display: none;
+  }
+
+  .orderbook th,
+  .orderbook td {
+    padding: 1px 12px;
   }
 }

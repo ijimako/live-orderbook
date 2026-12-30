@@ -1,0 +1,48 @@
+.feed-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  padding: 15px 5px 8px;
+  background-color: #26303f;
+}
+
+.feed-controls button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 4px;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.feed-controls button:hover {
+  filter: brightness(1.15);
+}
+
+.feed-controls .toggle-feed {
+  background-color: #5541d9;
+}
+
+.feed-controls .kill-feed {
+  background-color: #c5303e;
+}
+
+.feed-controls .restart-feed {
+  background-color: #0b7a59;
+}
+
+.feed-status {
+  flex-basis: 100%;
+  margin: 0;
+  color: #9ca3af;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.feed-status.live {
+  color: #34d399;
+}

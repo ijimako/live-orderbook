@@ -1,17 +1,22 @@
-import { composeWithDevTools } from "redux-devtools-extension"
-import { applyMiddleware, createStore } from "redux"
+import { configureStore } from "@reduxjs/toolkit"
+import { useDispatch, useSelector } from "react-redux"
 import createSagaMiddleware from "redux-saga"
-import rootReducer, { initialState } from "./reducers"
-import rootSaga from "./sagas"
+import feedSaga from "./sagas"
+import reducer, { type AppState } from "./slice"
 
-const sagaMiddleware = createSagaMiddleware()
-const store = createStore(
-  rootReducer,
-  initialState,
-  // applyMiddleware(sagaMiddleware),
-  composeWithDevTools(applyMiddleware(sagaMiddleware))
-)
+export const createAppStore = (preloadedState?: AppState) => {
+  const sagaMiddleware = createSagaMiddleware()
+  const store = configureStore({
+    reducer,
+    preloadedState,
+    middleware: (getDefaultMiddleware) =>
+      getDefaultMiddleware({ thunk: false }).concat(sagaMiddleware),
+  })
 
-sagaMiddleware.run(rootSaga)
+  return { store, startFeed: () => sagaMiddleware.run(feedSaga) }
+}
 
-export default store
+type AppStore = ReturnType<typeof createAppStore>["store"]
+
+export const useAppDispatch = useDispatch.withTypes<AppStore["dispatch"]>()
+export const useAppSelector = useSelector.withTypes<AppState>()
