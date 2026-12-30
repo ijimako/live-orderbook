@@ -1,41 +1,46 @@
-# Live Orderbook
-## Getting Started
+# Live Order Book
 
-1. Depdencies are managed with yarn:
-```npm install --global yarn```
+A live order book for Kraken's Bitcoin and Ether perpetual futures, streamed over WebSocket.
 
-1. Install depedencies:
-```yarn install```
+**[See it live](https://live-orderbook.vercel.app)**
 
-2. Run the app:
-```yarn start```
-## Available Scripts
+![Order book with asks in red on the left, bids in green on the right, and depth bars behind them](docs/screenshot.png)
 
-In the project directory, you can run:
+## What it does
 
-### `yarn start`
+- Shows the 20 best prices on each side, with sizes, running totals and depth bars.
+- Merges prices into wider groups: 1, 5 or 10 for Bitcoin, and 0.1, 0.5 or 1 for Ether.
+- **Toggle Feed** switches between Bitcoin (`XBTUSD`) and Ether (`ETHUSD`).
+- **Kill Feed** closes the connection, and **Restart Feed** opens it again.
+- Reconnects by itself when the connection drops, waiting longer after each failed attempt.
+- Adapts to phones by stacking the two sides, with the best prices in the middle.
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+## How it works
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+Kraken sends one snapshot of the book, then only what changes, often hundreds of times per second.
 
-### `yarn test`
+1. [`services/webSocket.ts`](src/services/webSocket.ts) turns the WebSocket into a Redux Saga channel.
+2. [`redux/sagas.ts`](src/redux/sagas.ts) runs the connection. It applies each change to a copy of the book in memory and updates the store at most four times per second, so the page isn't redrawn for every message.
+3. [`orderbook/book.ts`](src/orderbook/book.ts) applies the changes, using a binary search to find each price.
+4. [`orderbook/grouping.ts`](src/orderbook/grouping.ts) merges prices into groups. It counts in whole price steps to avoid floating-point errors.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+Built with React, TypeScript, Redux Toolkit, Redux Saga and Vite, and tested with Vitest and Testing Library.
 
-### `yarn build`
+## Run it
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+You need Node.js 24 (24.15 or later). The feed is public, so there is no API key to set up.
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+```bash
+npm install
+npm run dev
+```
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Starts the app on http://localhost:5173 |
+| `npm test` | Runs the tests |
+| `npm run lint` | Checks the code with ESLint |
+| `npm run build` | Checks the types and builds the app into `build` |
+| `npm run preview` | Serves the built app |
 
-# Credits / Depedencies
-
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+The data comes from Kraken's [WebSocket API](https://docs.kraken.com/exchange/api-reference/unified-ws/book). This project isn't affiliated with Kraken.
